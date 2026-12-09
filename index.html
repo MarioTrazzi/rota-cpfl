@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rota CPFL Monte Aprazível</title>
+<meta name="claude:search" content="Aplicativo de campo para o técnico executar notificações de irregularidade em postes: rota otimizada no mapa, cronograma por dia, lista de paradas com endereço, irregularidades e fotos da inspeção. O técnico marca cada notificação como feita e envia o aviso de regularização pelo WhatsApp. Parece uma ordem de serviço digital com checklist.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: ordem de serviço de campo — direta, legível sob sol forte.
+   IDEA: a etiqueta amarela do cabo óptico monomodo + o ticket da notificação.
+   PICTURE: o mapa da rota com as paradas numeradas, no topo.
+   COLOUR and TYPE: branco, tinta quase preta, amarelo-fibra como campo; verde só para "feito". Barlow Condensed + Barlow.
+   LAYOUT: cabeçalho com progresso, mapa, dias em abas, paradas como tickets empilhados. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111214);--ink:light-dark(#121316,#f2f1ec);--mut:light-dark(#5d6068,#a3a6ad);--line:light-dark(#e3e3de,#2b2d31);--card:light-dark(#fff,#1a1b1e);--y:#ffd21a;--yk:#1a1600;--ok:light-dark(#127a3f,#3ccf7a);--okbg:light-dark(#e6f5ec,#14301f);--warn:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,a.btn,input,textarea{font:inherit;font-size:16px}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.wrap{max-width:860px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--y);color:var(--yk);padding:18px 0 16px}
+.top h1{font-size:clamp(30px,7vw,44px);text-wrap:balance}
+.top .sub{font-weight:500;margin-top:4px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.stat{background:#fff8;border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-family:"Barlow Condensed",Barlow,sans-serif;font-size:28px;line-height:1}
+.stat span{font-size:13px}
+.bar{height:10px;background:#0002;border-radius:9px;margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--yk);width:0;transition:width .4s}
+</style>
+<header class="top"><div class="wrap">
+  <h1>Regularização de postes · Monte Aprazível</h1>
+  <div class="sub">GENESYSNET · 42 notificações CPFL de 08 e 09/12/2026</div>
+  <div class="stats">
+    <div class="stat"><b id="sN">0/42</b><span>notificações feitas</span></div>
+    <div class="stat"><b id="sP">0/252</b><span>postes regularizados</span></div>
+    <div class="stat"><b id="sD">–</b><span id="sDl">dias até o prazo</span></div>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+</div></header>
+
+<style>
+.mapbox{border-bottom:1px solid var(--line);background:light-dark(#f6f6f2,#16171a)}
+.fig{position:relative;height:clamp(260px,52vh,440px)}
+#map{position:absolute;inset:0;z-index:0}
+.pin{display:grid;place-items:center;border-radius:50%;font:700 13px "Barlow Condensed",sans-serif;border:2px solid #000;box-shadow:0 1px 3px #0006}
+.pin.off{background:#9aa0a6;color:#fff;border-color:#fff}.pin.on{background:var(--y);color:#1a1600}.pin.ok{background:#127a3f;color:#fff;border-color:#fff}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px #1a73e855}
+.gps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0 0}
+.gps .msg{font-size:14px;color:var(--mut);align-self:center}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);padding:8px 0 10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:5px}
+</style>
+<section class="mapbox"><div class="wrap">
+  <div class="gps"><button class="btn pri" id="gpsB" type="button">Ativar meu GPS</button><button class="btn" id="nearB" type="button" hidden>Ir para a parada mais próxima</button><span class="msg" id="gpsM"></span></div>
+  <div class="fig" style="margin-top:10px"><div id="map" role="region" aria-label="Mapa da rota com as paradas numeradas"></div></div>
+  <div class="legend"><span><i style="background:var(--y);border:2px solid #000"></i>dia selecionado</span><span><i style="background:var(--ok)"></i>feito</span><span><i style="background:#9aa0a6"></i>outros dias</span><span><i style="background:#1a73e8"></i>você</span><span>Toque num número para ir à parada.</span></div>
+</div></section>
+
+<style>
+.days{display:flex;gap:8px;overflow-x:auto;padding:14px 0 6px;scroll-snap-type:x mandatory}
+.day{flex:none;scroll-snap-align:start;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:8px 12px;min-height:56px;text-align:left;cursor:pointer}
+.day b{display:block;font-family:"Barlow Condensed",Barlow,sans-serif;font-size:20px;line-height:1.1}
+.day small{color:var(--mut);font-size:13px}
+.day[aria-pressed=true]{border-color:var(--ink);background:var(--y);color:var(--yk)}
+.day[aria-pressed=true] small{color:var(--yk)}
+.day.done b::after{content:" ✓";color:var(--ok)}
+.dayhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0 4px}
+.dayhead h2{font-size:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid var(--ink);background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.btn.y{background:var(--y);color:var(--yk);border-color:var(--yk)}
+.legs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.note{font-size:13px;color:var(--mut)}
+</style>
+<main class="wrap">
+  <div class="days" id="days" role="tablist" aria-label="Dias do cronograma"></div>
+  <div class="dayhead"><h2 id="dayT">Dia</h2><span class="note" id="dayS"></span></div>
+  <div class="legs" id="legs"></div>
+  <p class="note">A rota do dia abre no Google Maps em trechos de até 10 paradas, na ordem otimizada.</p>
+
+<style>
+.stops{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:12px}
+.stop{background:var(--card);border:1px solid var(--line);border-left:8px solid var(--y);border-radius:12px;padding:12px 14px;scroll-margin-top:12px}
+.stop.ok{border-left-color:var(--ok);background:var(--okbg)}
+.stop.flash{box-shadow:0 0 0 3px var(--ink)}
+.sh{display:flex;gap:12px;align-items:flex-start}
+.num{flex:none;width:42px;height:42px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:700 20px "Barlow Condensed",sans-serif}
+.ok .num{background:var(--ok);color:#fff}
+.addr{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:23px;line-height:1.1}
+.meta{font-size:14px;color:var(--mut)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.tag{font-size:13px;border:1px solid var(--line);border-radius:20px;padding:3px 9px;background:light-dark(#fafaf7,#222327)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:10px;padding-bottom:4px}
+.gal button{flex:none;scroll-snap-align:start;padding:0;border:0;background:none;cursor:zoom-in;border-radius:8px;overflow:hidden}
+.gal img{display:block;height:150px;width:auto;border-radius:8px;background:var(--line)}
+.done-box{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px;display:grid;gap:8px}
+.done-box textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink)}
+.okline{color:var(--ok);font-weight:600}
+</style>
+  <ol class="stops" id="stops"></ol>
+
+<style>
+.cfg{margin:28px 0 40px;border:1px solid var(--line);border-radius:12px;padding:14px}
+.cfg summary{font-weight:600;cursor:pointer;min-height:32px}
+.cfg label{display:grid;gap:4px;margin-top:12px;font-size:14px}
+.cfg input{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);max-width:320px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+.tbl th,.tbl td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
+.tbl td.r{text-align:right}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em}}
+</style>
+  <details class="cfg" id="cfg">
+    <summary>Cronograma completo e ajustes</summary>
+    <label>Outro WhatsApp para receber (opcional — padrão: Mario, (17) 99708-2144)
+      <input id="wa" inputmode="tel" placeholder="17999999999" autocomplete="off"></label>
+    <p class="note">Deixe em branco para enviar ao Mario. Um número aqui vale só neste celular.</p>
+    <label>Postes por dia (capacidade da equipe)
+      <input id="cap" type="number" min="10" max="150" step="5"></label>
+    <label>Início dos trabalhos
+      <input id="ini" type="date"></label>
+    <table class="tbl stack" id="sched"><thead><tr><th>Dia</th><th>Data</th><th>Paradas</th><th>Postes</th><th>Situação</th></tr></thead><tbody></tbody></table>
+    <p><button class="btn" id="reset" type="button">Zerar marcações deste celular</button></p>
+    <p class="note" id="resetMsg"></p>
+  </details>
+</main>
+
+<style>
+.lb{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;z-index:9}
+.lb.on{display:flex}
+.lb img{flex:1;min-height:0;object-fit:contain;width:100%}
+.lbbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;color:#fff}
+.lbbar .btn{background:#222;color:#fff;border-color:#fff}
+</style>
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Foto da inspeção">
+  <div class="lbbar"><span id="lbT"></span><button class="btn" id="lbX" type="button">Fechar</button></div>
+  <img id="lbI" alt="">
+  <div class="lbbar"><button class="btn" id="lbP" type="button">‹ Anterior</button><button class="btn" id="lbN" type="button">Próxima ›</button></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const R=[[1,"209602","5453059","R. Orquísio Pavin, 21-41",null,2,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.779224,-49.723043]],"2026-12-08"],[2,"209630","5453059","R. Sem Nome, S/N-231",null,9,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.780065,-49.722915],[-20.778842,-49.725629]],"2026-12-08"],[3,"209623","5453059","R. Sem Nome, S/N",null,12,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.780619,-49.722838],[-20.779205,-49.72597]],"2026-12-08"],[4,"209616","5453059","R. Sem Nome, S/N","Paralela com a R. Pedro antonio Avellar - localizar pelas coordenadas",3,["Cabo sem Placa de Identificação"],[[-20.780746,-49.723489],[-20.78035,-49.723274]],"2026-12-08"],[5,"209637","5453059","R. Vladimir Banzato Fier, S/N470",null,10,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.780229,-49.724848]],"2026-12-08"],[6,"209581","5453059","R. Ernesto Peresi, S/N-697",null,15,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.779317,-49.72632]],"2026-12-08"],[7,"209588","5453059","R. Luis Henrique Marques Pinatti, 20-260",null,10,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.778412,-49.725305]],"2026-12-08"],[8,"209567","5453059","R. Carlos Roberto Cicote, 44182",null,7,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.778527,-49.724734]],"2026-12-08"],[9,"209595","5453059","R. Mário Lourenção, 12-182",null,7,["Cabos enrolado no Poste/Placa","Cabos na Calçada","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.778741,-49.724182]],"2026-12-08"],[10,"209574","5453059","R. Cesário Alves Ferreira, 1092",null,4,["Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.779016,-49.72363]],"2026-12-08"],[11,"209609","5453059","R. Sebastião Gonçalves, S/N",null,5,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.778024,-49.723274],[-20.777245,-49.724183]],"2026-12-08"],[12,"204953","5449520","R. Mário Lourenção, 214",null,1,["Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.776914,-49.722443]],"2026-12-08"],[13,"204946","5449520","R. Luís Lourenção, 114-160",null,4,["Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.77599,-49.722756]],"2026-12-08"],[14,"204925","5449520","R. Ernesto Peresi, 395-449",null,2,["Cabos mortos","Cabo sem Placa de Identificação"],[[-20.775286,-49.722456]],"2026-12-08"],[15,"204918","5449520","R. Carmino Jóia, 101-260",null,6,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.775355,-49.722286]],"2026-12-08"],[16,"204897","5449520","Av. Brasília, 36-241",null,7,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Cabo acima da IP","Caixa de Terminação Óptica"],[[-20.77497,-49.721949]],"2026-12-08"],[17,"204890","5449520","Av. Brasília, 10-110",null,10,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.774952,-49.721979]],"2026-12-08"],[18,"204995","5449520","SP-377 Rodovia João Pedro de Rezende, 162-348",null,4,["Cabo sem Placa de Identificação"],[[-20.774698,-49.721898]],"2026-12-08"],[19,"204939","5449520","R. José de Andrade Junqueira, 31",null,1,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.775587,-49.718142]],"2026-12-08"],[20,"204988","5449520","R. Washington Luís, 15-80",null,3,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabos pendurados","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.774695,-49.71803]],"2026-12-08"],[21,"204932","5449520","R. Henrique Dias, 41-52",null,2,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.77399,-49.718873]],"2026-12-08"],[22,"204967","5449520","R. Pedro Monteleone, 50-194",null,4,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.77398,-49.718204]],"2026-12-08"],[23,"204960","5449520","R. Osvaldo Aranha, 95-122",null,8,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Cabo acima da IP","Caixa de Terminação Óptica"],[[-20.773637,-49.718232]],"2026-12-08"],[24,"204911","5449520","R. Brasil, 17-239",null,7,["Cabos mortos","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.772776,-49.718357]],"2026-12-08"],[25,"204974","5449520","R. Princesa Isabel, 120",null,1,["Agrupamento/Espinar","Cabo sem Placa de Identificação"],[[-20.772871,-49.718644]],"2026-12-08"],[26,"204981","5449520","R. Ricardo de Carvalho, 4-6",null,2,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabos pendurados","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.772816,-49.719266]],"2026-12-08"],[27,"204904","5449520","Av. Gabriel José Junqueira, 33-767",null,4,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.77342,-49.719697]],"2026-12-08"],[28,"209700","5449528","R. Manoel Mendes Filho, S/N",null,4,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular"],[[-20.77138,-49.723258],[-20.771213,-49.724501]],"2026-12-09"],[29,"209658","5449528","R. Francisco Antônio Macri, 311-S/N",null,11,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.77092,-49.723053]],"2026-12-09"],[30,"209735","5449528","R. Venina Ismeria de Jesus",null,12,["Cabos mortos","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.770452,-49.723028],[-20.770412,-49.725647]],"2026-12-09"],[31,"209693","5449528","R. Lino de Jesus Maset, 240S/N",null,5,["Cabos mortos","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.769973,-49.72367]],"2026-12-09"],[32,"209707","5449528","R. Maria Aparecida Cavassani Durão, S/N",null,5,["Cabo Solto","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.768973,-49.723841],[-20.77173,-49.723211]],"2026-12-09"],[33,"209742","5449528","R. Waldomiro Teixeira de Carvalho, S/N",null,8,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.769034,-49.724197],[-20.769002,-49.726839]],"2026-12-09"],[34,"209728","5449528","R. Sebastião Manoel da Costa, S/N",null,6,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.769487,-49.724192],[-20.76948,-49.725728]],"2026-12-09"],[35,"209657","5449528","R. Ciriaco Balero, 80-S/N",null,7,["Cabo sem Placa de Identificação"],[[-20.770803,-49.724771]],"2026-12-09"],[36,"209714","5449528","R. Maria Aparecida Cavassani Durão, S/N",null,12,["Cabos mortos","Cabo sem Placa de Identificação","Reserva técnica irregular"],[[-20.772082,-49.723647],[-20.771865,-49.726999]],"2026-12-09"],[37,"209672","5449528","R. Isaltino Franciscato, S/N",null,3,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772331,-49.72443],[-20.771388,-49.724427]],"2026-12-09"],[38,"209679","5449528","R. Job Gomes da Graça, S/N",null,3,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772137,-49.724925],[-20.771055,-49.724923]],"2026-12-09"],[39,"209721","5449528","R. Ricardo Donizete dos Santos, S/N",null,5,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772412,-49.725422],[-20.771331,-49.725414]],"2026-12-09"],[40,"209686","5449528","R. José Oliveira Coura, S/N",null,4,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772394,-49.725914],[-20.771361,-49.725924]],"2026-12-09"],[41,"209644","5449528","R. Abílio Cavassano, S/N",null,8,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.77183,-49.72639],[-20.769457,-49.726399]],"2026-12-09"],[42,"209665","5449528","R. Hélio Tonon, S/N",null,9,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.771658,-49.726936],[-20.769193,-49.726907]],"2026-12-09"]];
+const S=R.map(r=>({o:r[0],n:r[1],insp:r[2],rua:r[3],obs:r[4],p:r[5],irr:r[6],c:r[7],em:r[8]}));
+const KEY='cpfl-ma-dez26';
+let st={done:{},cap:45,ini:'2026-12-10',wa:'',day:0};
+try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const fmt=d=>d.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'}).replace('.','');
+const prazo=s=>{const d=pd(s.em);d.setDate(d.getDate()+15);return d};
+const ll=s=>s.c[0][0].toFixed(6)+','+s.c[0][1].toFixed(6);
+let days=[];
+function plan(){
+  days=[];let cur=null,dt=pd(st.ini);
+  const next=()=>{while(dt.getDay()===0||dt.getDay()===6)dt.setDate(dt.getDate()+1);const d=new Date(dt);dt.setDate(dt.getDate()+1);return d};
+  for(const s of S){
+    if(!cur||(cur.p+s.p>st.cap&&cur.items.length)){cur={date:next(),items:[],p:0};days.push(cur)}
+    cur.items.push(s);cur.p+=s.p;s.day=days.length-1;
+  }
+  if(st.day>=days.length)st.day=0;
+}
+function stats(){
+  const dn=S.filter(s=>st.done[s.n]),pp=dn.reduce((a,s)=>a+s.p,0);
+  $('sN').textContent=dn.length+'/'+S.length;$('sP').textContent=pp+'/252';
+  $('bar').style.width=(pp/252*100)+'%';
+  const now=new Date();now.setHours(0,0,0,0);
+  const first=S.filter(s=>!st.done[s.n]).map(prazo).sort((a,b)=>a-b)[0];
+  if(!first){$('sD').textContent='OK';$('sDl').textContent='tudo regularizado';return}
+  const left=Math.round((first-now)/864e5);
+  $('sD').textContent=left;$('sDl').textContent='dias até o prazo ('+first.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+')';
+}
+function renderDays(){
+  $('days').innerHTML=days.map((d,i)=>{const all=d.items.every(s=>st.done[s.n]);
+    return `<button class="day${all?' done':''}" role="tab" type="button" aria-pressed="${i===st.day}" data-d="${i}"><b>Dia ${i+1}</b><small>${esc(fmt(d.date))} · ${d.items.length} paradas · ${d.p} postes</small></button>`}).join('');
+  const d=days[st.day];
+  $('dayT').textContent=`Dia ${st.day+1} — ${fmt(d.date)}`;
+  const f=d.items.filter(s=>st.done[s.n]).length;
+  $('dayS').textContent=`${f}/${d.items.length} feitas · ${d.p} postes`;
+  const pend=d.items.filter(s=>!st.done[s.n]),pts=pend.length?pend:d.items,legs=[];
+  for(let i=0;i<pts.length;i+=10)legs.push(pts.slice(Math.max(0,i-(i?1:0)),i+10));
+  $('legs').innerHTML=legs.map((g,i)=>{
+    const dest=ll(g[g.length-1]),wp=g.slice(0,-1).map(ll).join('|');
+    const u=`https://www.google.com/maps/dir/?api=1&destination=${dest}${wp?'&waypoints='+encodeURIComponent(wp):''}&travelmode=driving`;
+    return `<a class="btn y" href="${u}" target="_blank" rel="noopener">Rota no Google Maps${legs.length>1?' · trecho '+(i+1):''} (${pend.length?'pendentes':'todas'})</a>`}).join('');
+}
+function card(s){
+  const ok=st.done[s.n],gm=`https://www.google.com/maps/dir/?api=1&destination=${ll(s)}&travelmode=driving`,wz=`https://waze.com/ul?ll=${ll(s)}&navigate=yes`;
+  return `<li class="stop${ok?' ok':''}" id="s${s.n}">
+  <div class="sh"><div class="num">${s.o}</div><div>
+   <div class="addr">${esc(s.rua)}</div>
+   <div class="meta">Notificação ${s.n}/2026/DPO · ${s.p} poste${s.p>1?'s':''} · prazo ${prazo(s).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})}${s.c.length>1?' · '+s.c.length+' pontos':''}</div>
+   ${s.obs?`<div class="meta">${esc(s.obs)}</div>`:''}</div></div>
+  <div class="tags">${s.irr.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+  <div class="acts">
+   <a class="btn pri" href="${gm}" target="_blank" rel="noopener">Navegar</a>
+   <a class="btn" href="${wz}" target="_blank" rel="noopener">Waze</a>
+   ${s.c.length>1?`<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${s.c[1].map(v=>v.toFixed(6)).join(',')}" target="_blank" rel="noopener">Ponto 2</a>`:''}
+   <button class="btn" type="button" data-g="${s.n}" aria-expanded="false">Fotos CPFL (${s.p})</button>
+  </div>
+  <div class="gal" id="g${s.n}" hidden></div>
+  <div class="done-box">${ok?`<div class="okline">Feito em ${esc(new Date(ok.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))}${ok.obs?' — '+esc(ok.obs):''}</div>
+    <div class="acts"><a class="btn y" href="${waUrl(s)}" target="_blank" rel="noopener">Reenviar ao Mario</a><button class="btn" type="button" data-u="${s.n}">Desfazer</button></div>`
+   :`<textarea id="o${s.n}" placeholder="Observação (opcional): o que foi feito, pendências…"></textarea>
+    <div class="acts"><a class="btn y" href="#" data-ok="${s.n}" target="_blank" rel="noopener">Concluir e enviar ao Mario no WhatsApp</a></div>
+    <div class="note">O WhatsApp abre com o ofício preenchido. Anexe as fotos regularizadas pelo clipe antes de enviar.</div>`}</div>
+  </li>`;
+}
+function waText(s){
+  const ok=st.done[s.n]||{},t=ok.t?new Date(ok.t):new Date();
+  return `*Notificação CPFL ${s.n}/2026/DPO — REGULARIZADA*\nMonte Aprazível · GENESYSNET\nEndereço: ${s.rua}\nCoordenadas: ${ll(s)}\nInspeção ${s.insp} · ${s.p} poste(s)\nItens apontados: ${s.irr.join('; ')}\nExecutado em: ${t.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}${ok.obs?'\nObs.: '+ok.obs:''}\nFotos da regularização em anexo.`;
+}
+function waUrl(s){const n=(st.wa||'').replace(/\D/g,'');const num=n?(n.length<=11?'55'+n:n):'5517997082144';return `https://wa.me/${num}?text=${encodeURIComponent(waText(s))}`}
+function renderStops(){$('stops').innerHTML=days[st.day].items.map(card).join('')}
+function renderSched(){
+  $('sched').tBodies[0].innerHTML=days.map((d,i)=>{const f=d.items.filter(s=>st.done[s.n]).length;
+    return `<tr><td>Dia ${i+1}</td><td>${esc(fmt(d.date))}</td><td>${d.items.map(s=>s.o).join(', ')}</td><td class="r">${d.p}</td><td>${f===d.items.length?'concluído':f+'/'+d.items.length}</td></tr>`}).join('');
+  const last=days[days.length-1].date,lim=new Date(2026,11,23);
+  $('sched').insertAdjacentHTML('beforeend',`<caption class="note" style="caption-side:bottom;text-align:left;padding-top:8px">Término previsto ${esc(fmt(last))} · prazo mais curto 23/12 (notificações de 08/12) ${last<=lim?'— dentro do prazo':'— ATENÇÃO: passa do prazo, aumente a capacidade'}</caption>`);
+  const cp=$('sched').querySelectorAll('caption');if(cp.length>1)cp[0].remove();
+}
+let map=null,layer=null,me=null,myPos=null;
+function drawMap(){
+  if(!window.L){$('map').innerHTML='<p style="padding:16px">Mapa indisponível (sem internet?). Use os botões Navegar.</p>';return}
+  if(!map){map=L.map('map',{zoomControl:true,tap:true});
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+    layer=L.layerGroup().addTo(map);map.fitBounds(L.latLngBounds(S.flatMap(s=>s.c)),{padding:[20,20]})}
+  layer.clearLayers();const cur=st.day,di=days[cur].items;
+  L.polyline(S.map(s=>s.c[0]),{color:'#888',weight:2,dashArray:'4 6'}).addTo(layer);
+  L.polyline(di.map(s=>s.c[0]),{color:'#121316',weight:4}).addTo(layer);
+  for(const s of S)if(s.c.length>1)L.polyline(s.c,{color:'#555',weight:2,opacity:.6}).addTo(layer);
+  const order=[...S].sort((a,b)=>(a.day===cur)-(b.day===cur));
+  for(const s of order){const on=s.day===cur,ok=st.done[s.n],z=on?30:22;
+    const m=L.marker(s.c[0],{icon:L.divIcon({className:'',html:`<div class="pin ${ok?'ok':on?'on':'off'}" style="width:${z}px;height:${z}px">${s.o}</div>`,iconSize:[z,z],iconAnchor:[z/2,z/2]}),zIndexOffset:on?1000:0}).addTo(layer);
+    m.on('click',()=>goStop(s.n))}
+}
+function distM(a,b){const k=Math.PI/180,x=(b[1]-a[1])*k*Math.cos((a[0]+b[0])/2*k),y=(b[0]-a[0])*k;return Math.round(6371000*Math.hypot(x,y))}
+function nearest(){if(!myPos)return null;const pend=S.filter(s=>!st.done[s.n]);if(!pend.length)return null;
+  return pend.map(s=>({s,d:Math.min(...s.c.map(c=>distM(myPos,c)))})).sort((a,b)=>a.d-b.d)[0]}
+function gpsUpdate(){const n=nearest();$('nearB').hidden=!n;
+  $('gpsM').textContent=n?`Mais próxima: nº ${n.s.o} a ${n.d<1000?n.d+' m':(n.d/1000).toFixed(1)+' km'}`:'Tudo feito!';}
+$('gpsB').addEventListener('click',()=>{
+  if(!navigator.geolocation){$('gpsM').textContent='Este celular não oferece GPS ao navegador.';return}
+  $('gpsM').textContent='Procurando sinal…';
+  navigator.geolocation.watchPosition(p=>{myPos=[p.coords.latitude,p.coords.longitude];
+    if(map){if(!me){me=L.marker(myPos,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:2000}).addTo(map);map.setView(myPos,Math.max(map.getZoom(),16))}else me.setLatLng(myPos)}
+    $('gpsB').textContent='Centralizar em mim';$('gpsB').onclick=()=>map&&map.setView(myPos,17);gpsUpdate()},
+  e=>{$('gpsM').textContent=e.code===1?'Permissão de localização negada — libere nas configurações do navegador.':'Não foi possível obter a localização.'},
+  {enableHighAccuracy:true,maximumAge:10000,timeout:20000})},{once:true});
+$('nearB').addEventListener('click',()=>{const n=nearest();if(n)goStop(n.s.n)});
+function all(){plan();stats();renderDays();renderStops();renderSched();drawMap();if(myPos)gpsUpdate()}
+function goStop(n){const s=S.find(x=>x.n===n);if(!s)return;if(s.day!==st.day){st.day=s.day;save();all()}
+  const el=$('s'+n);el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600)}
+$('days').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;st.day=+b.dataset.d;save();all()});
+let lbList=[],lbI=0;
+const lbShow=()=>{$('lbI').src=lbList[lbI];$('lbT').textContent=`Foto ${lbI+1} de ${lbList.length}`};
+$('stops').addEventListener('click',e=>{
+  const g=e.target.closest('[data-g]');
+  if(g){const n=g.dataset.g,box=$('g'+n),s=S.find(x=>x.n===n);
+    if(!box.childElementCount)box.innerHTML=Array.from({length:s.p},(_,i)=>`<button type="button" data-ph="${n}" data-i="${i}"><img loading="lazy" src="img/${n}-${i+1}.jpg" alt="Poste ${i+1} da notificação ${n}"></button>`).join('');
+    box.hidden=!box.hidden;g.setAttribute('aria-expanded',String(!box.hidden));return}
+  const ph=e.target.closest('[data-ph]');
+  if(ph){const s=S.find(x=>x.n===ph.dataset.ph);lbList=Array.from({length:s.p},(_,i)=>`img/${s.n}-${i+1}.jpg`);lbI=+ph.dataset.i;lbShow();$('lb').classList.add('on');$('lbX').focus();return}
+  const ok=e.target.closest('[data-ok]');
+  if(ok){const n=ok.dataset.ok,s=S.find(x=>x.n===n);st.done[n]={t:Date.now(),obs:($('o'+n).value||'').trim()};save();ok.href=waUrl(s);setTimeout(all,300);return}
+  const u=e.target.closest('[data-u]');
+  if(u){delete st.done[u.dataset.u];save();all()}
+});
+$('lbX').onclick=()=>$('lb').classList.remove('on');
+$('lbP').onclick=()=>{lbI=(lbI-1+lbList.length)%lbList.length;lbShow()};
+$('lbN').onclick=()=>{lbI=(lbI+1)%lbList.length;lbShow()};
+document.addEventListener('keydown',e=>{if(!$('lb').classList.contains('on'))return;if(e.key==='Escape')$('lbX').onclick();if(e.key==='ArrowLeft')$('lbP').onclick();if(e.key==='ArrowRight')$('lbN').onclick()});
+$('wa').value=st.wa;$('cap').value=st.cap;$('ini').value=st.ini;
+$('wa').addEventListener('input',e=>{st.wa=e.target.value;save()});
+$('cap').addEventListener('change',e=>{const v=+e.target.value;if(v>=5){st.cap=v;st.day=0;save();all()}});
+$('ini').addEventListener('change',e=>{if(e.target.value){st.ini=e.target.value;save();all()}});
+let armed=false;
+$('reset').onclick=()=>{if(!armed){armed=true;$('resetMsg').textContent='Toque de novo para confirmar: todas as marcações deste celular serão apagadas.';setTimeout(()=>{armed=false;$('resetMsg').textContent=''},5000);return}
+  st.done={};save();armed=false;$('resetMsg').textContent='Marcações zeradas.';all()};
+all();
+}
+</script>
+</body>
+</html>
