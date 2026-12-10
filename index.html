@@ -37,6 +37,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .stat span{font-size:13px}
 .bar{height:10px;background:#0002;border-radius:9px;margin-top:12px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--yk);width:0;transition:width .4s}
+.sync{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;font-size:14px;font-weight:600}
+.sync .rel{min-height:36px;padding:4px 12px;background:#fff8;border-color:var(--yk);color:var(--yk)}
 </style>
 <header class="top"><div class="wrap">
   <h1>Regularização de postes · Monte Aprazível</h1>
@@ -47,6 +49,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
     <div class="stat"><b id="sD">–</b><span id="sDl">dias até o prazo</span></div>
   </div>
   <div class="bar"><i id="bar"></i></div>
+  <div class="sync"><span id="sync">☁ Conectando à nuvem…</span><a class="btn rel" href="relatorio.html">Relatório p/ CPFL</a></div>
 </div></header>
 
 <style>
@@ -108,8 +111,21 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .done-box{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px;display:grid;gap:8px}
 .done-box textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink)}
 .okline{color:var(--ok);font-weight:600}
+.reg h3{font:700 18px "Barlow Condensed",Barlow,sans-serif;margin:0}
+.reg .gal{margin-top:6px}
+.reg .gal img{height:110px}
+.reg .gal button{position:relative}
+.reg .gal .pend::after{content:"enviando…";position:absolute;left:4px;bottom:4px;background:#000c;color:#fff;font-size:12px;padding:1px 6px;border-radius:6px}
+.reg .gal .pend.off::after{content:"no celular";background:var(--warn)}
+.reg .vazio{font-size:14px;color:var(--mut);margin:4px 0}
+.btn.big{min-height:52px;font-size:18px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.linkbtn{background:none;border:0;padding:4px 0;color:var(--ink);text-decoration:underline;cursor:pointer;font-size:14px}
+.err{color:var(--warn);font-size:14px;font-weight:600}
 </style>
   <ol class="stops" id="stops"></ol>
+  <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+  <input type="file" id="galIn" accept="image/*" multiple hidden>
 
 <style>
 .cfg{margin:28px 0 40px;border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -144,18 +160,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .lbbar .btn{background:#222;color:#fff;border-color:#fff}
 </style>
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Foto da inspeção">
-  <div class="lbbar"><span id="lbT"></span><button class="btn" id="lbX" type="button">Fechar</button></div>
+  <div class="lbbar"><span id="lbT"></span><span><button class="btn" id="lbD" type="button" hidden>Apagar foto</button> <button class="btn" id="lbX" type="button">Fechar</button></span></div>
   <img id="lbI" alt="">
   <div class="lbbar"><button class="btn" id="lbP" type="button">‹ Anterior</button><button class="btn" id="lbN" type="button">Próxima ›</button></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="dados.js"></script>
 <script>
 {
-const R=[[1,"209602","5453059","R. Orquísio Pavin, 21-41",null,2,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.779224,-49.723043]],"2026-12-08"],[2,"209630","5453059","R. Sem Nome, S/N-231",null,9,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.780065,-49.722915],[-20.778842,-49.725629]],"2026-12-08"],[3,"209623","5453059","R. Sem Nome, S/N",null,12,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.780619,-49.722838],[-20.779205,-49.72597]],"2026-12-08"],[4,"209616","5453059","R. Sem Nome, S/N","Paralela com a R. Pedro antonio Avellar - localizar pelas coordenadas",3,["Cabo sem Placa de Identificação"],[[-20.780746,-49.723489],[-20.78035,-49.723274]],"2026-12-08"],[5,"209637","5453059","R. Vladimir Banzato Fier, S/N470",null,10,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.780229,-49.724848]],"2026-12-08"],[6,"209581","5453059","R. Ernesto Peresi, S/N-697",null,15,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.779317,-49.72632]],"2026-12-08"],[7,"209588","5453059","R. Luis Henrique Marques Pinatti, 20-260",null,10,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.778412,-49.725305]],"2026-12-08"],[8,"209567","5453059","R. Carlos Roberto Cicote, 44182",null,7,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.778527,-49.724734]],"2026-12-08"],[9,"209595","5453059","R. Mário Lourenção, 12-182",null,7,["Cabos enrolado no Poste/Placa","Cabos na Calçada","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.778741,-49.724182]],"2026-12-08"],[10,"209574","5453059","R. Cesário Alves Ferreira, 1092",null,4,["Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.779016,-49.72363]],"2026-12-08"],[11,"209609","5453059","R. Sebastião Gonçalves, S/N",null,5,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.778024,-49.723274],[-20.777245,-49.724183]],"2026-12-08"],[12,"204953","5449520","R. Mário Lourenção, 214",null,1,["Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.776914,-49.722443]],"2026-12-08"],[13,"204946","5449520","R. Luís Lourenção, 114-160",null,4,["Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.77599,-49.722756]],"2026-12-08"],[14,"204925","5449520","R. Ernesto Peresi, 395-449",null,2,["Cabos mortos","Cabo sem Placa de Identificação"],[[-20.775286,-49.722456]],"2026-12-08"],[15,"204918","5449520","R. Carmino Jóia, 101-260",null,6,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.775355,-49.722286]],"2026-12-08"],[16,"204897","5449520","Av. Brasília, 36-241",null,7,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Cabo acima da IP","Caixa de Terminação Óptica"],[[-20.77497,-49.721949]],"2026-12-08"],[17,"204890","5449520","Av. Brasília, 10-110",null,10,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.774952,-49.721979]],"2026-12-08"],[18,"204995","5449520","SP-377 Rodovia João Pedro de Rezende, 162-348",null,4,["Cabo sem Placa de Identificação"],[[-20.774698,-49.721898]],"2026-12-08"],[19,"204939","5449520","R. José de Andrade Junqueira, 31",null,1,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.775587,-49.718142]],"2026-12-08"],[20,"204988","5449520","R. Washington Luís, 15-80",null,3,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabos pendurados","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.774695,-49.71803]],"2026-12-08"],[21,"204932","5449520","R. Henrique Dias, 41-52",null,2,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Caixa de Terminação Óptica"],[[-20.77399,-49.718873]],"2026-12-08"],[22,"204967","5449520","R. Pedro Monteleone, 50-194",null,4,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.77398,-49.718204]],"2026-12-08"],[23,"204960","5449520","R. Osvaldo Aranha, 95-122",null,8,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Cabo acima da IP","Caixa de Terminação Óptica"],[[-20.773637,-49.718232]],"2026-12-08"],[24,"204911","5449520","R. Brasil, 17-239",null,7,["Cabos mortos","Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.772776,-49.718357]],"2026-12-08"],[25,"204974","5449520","R. Princesa Isabel, 120",null,1,["Agrupamento/Espinar","Cabo sem Placa de Identificação"],[[-20.772871,-49.718644]],"2026-12-08"],[26,"204981","5449520","R. Ricardo de Carvalho, 4-6",null,2,["Agrupamento/Espinar","BAP (Braçadeira de aperto) irregular","Cabos pendurados","Cabo sem Placa de Identificação","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.772816,-49.719266]],"2026-12-08"],[27,"204904","5449520","Av. Gabriel José Junqueira, 33-767",null,4,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.77342,-49.719697]],"2026-12-08"],[28,"209700","5449528","R. Manoel Mendes Filho, S/N",null,4,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular"],[[-20.77138,-49.723258],[-20.771213,-49.724501]],"2026-12-09"],[29,"209658","5449528","R. Francisco Antônio Macri, 311-S/N",null,11,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.77092,-49.723053]],"2026-12-09"],[30,"209735","5449528","R. Venina Ismeria de Jesus",null,12,["Cabos mortos","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.770452,-49.723028],[-20.770412,-49.725647]],"2026-12-09"],[31,"209693","5449528","R. Lino de Jesus Maset, 240S/N",null,5,["Cabos mortos","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.769973,-49.72367]],"2026-12-09"],[32,"209707","5449528","R. Maria Aparecida Cavassani Durão, S/N",null,5,["Cabo Solto","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.768973,-49.723841],[-20.77173,-49.723211]],"2026-12-09"],[33,"209742","5449528","R. Waldomiro Teixeira de Carvalho, S/N",null,8,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.769034,-49.724197],[-20.769002,-49.726839]],"2026-12-09"],[34,"209728","5449528","R. Sebastião Manoel da Costa, S/N",null,6,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.769487,-49.724192],[-20.76948,-49.725728]],"2026-12-09"],[35,"209657","5449528","R. Ciriaco Balero, 80-S/N",null,7,["Cabo sem Placa de Identificação"],[[-20.770803,-49.724771]],"2026-12-09"],[36,"209714","5449528","R. Maria Aparecida Cavassani Durão, S/N",null,12,["Cabos mortos","Cabo sem Placa de Identificação","Reserva técnica irregular"],[[-20.772082,-49.723647],[-20.771865,-49.726999]],"2026-12-09"],[37,"209672","5449528","R. Isaltino Franciscato, S/N",null,3,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772331,-49.72443],[-20.771388,-49.724427]],"2026-12-09"],[38,"209679","5449528","R. Job Gomes da Graça, S/N",null,3,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772137,-49.724925],[-20.771055,-49.724923]],"2026-12-09"],[39,"209721","5449528","R. Ricardo Donizete dos Santos, S/N",null,5,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772412,-49.725422],[-20.771331,-49.725414]],"2026-12-09"],[40,"209686","5449528","R. José Oliveira Coura, S/N",null,4,["Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.772394,-49.725914],[-20.771361,-49.725924]],"2026-12-09"],[41,"209644","5449528","R. Abílio Cavassano, S/N",null,8,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Traçado rede irregular","Caixa de Terminação Óptica"],[[-20.77183,-49.72639],[-20.769457,-49.726399]],"2026-12-09"],[42,"209665","5449528","R. Hélio Tonon, S/N",null,9,["Cabo baixo fora da altura Padrão","Cabo sem Placa de Identificação","Reserva técnica irregular","Caixa de Terminação Óptica"],[[-20.771658,-49.726936],[-20.769193,-49.726907]],"2026-12-09"]];
+const R=window.ROTA;
 const S=R.map(r=>({o:r[0],n:r[1],insp:r[2],rua:r[3],obs:r[4],p:r[5],irr:r[6],c:r[7],em:r[8]}));
 const KEY='cpfl-ma-dez26';
-let st={done:{},cap:45,ini:'2026-12-10',wa:'',day:0};
+let st={done:{},cap:45,ini:'2026-12-10',wa:'',day:0,obsDraft:{},ops:[]};
 try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 const $=id=>document.getElementById(id);
@@ -213,16 +230,20 @@ function card(s){
    <button class="btn" type="button" data-g="${s.n}" aria-expanded="false">Fotos CPFL (${s.p})</button>
   </div>
   <div class="gal" id="g${s.n}" hidden></div>
-  <div class="done-box">${ok?`<div class="okline">Feito em ${esc(new Date(ok.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))}${ok.obs?' — '+esc(ok.obs):''}</div>
-    <div class="acts"><a class="btn y" href="${waUrl(s)}" target="_blank" rel="noopener">Reenviar ao Mario</a><button class="btn" type="button" data-u="${s.n}">Desfazer</button></div>`
-   :`<textarea id="o${s.n}" placeholder="Observação (opcional): o que foi feito, pendências…"></textarea>
-    <div class="acts"><a class="btn y" href="#" data-ok="${s.n}" target="_blank" rel="noopener">Concluir e enviar ao Mario no WhatsApp</a></div>
-    <div class="note">O WhatsApp abre com o ofício preenchido. Anexe as fotos regularizadas pelo clipe antes de enviar.</div>`}</div>
+  <div class="done-box reg">${ok?`<div class="okline">✓ Finalizada em ${esc(new Date(ok.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))}${ok.obs?' — '+esc(ok.obs):''}</div>
+    <h3>Fotos da regularização (${nFotos(s.n)})</h3><div class="gal" id="r${s.n}">${regGal(s.n)}</div>
+    <div class="acts"><button class="btn" type="button" data-tf="${s.n}">+ Mais fotos</button><button class="btn" type="button" data-u="${s.n}">Desfazer</button><a class="btn" href="relatorio.html#n${s.n}">Ver relatório</a></div>
+    <a class="linkbtn" href="${waUrl(s)}" target="_blank" rel="noopener">Avisar o Mario no WhatsApp (opcional)</a>`
+   :`<h3>Fotos da regularização</h3><div class="gal" id="r${s.n}">${regGal(s.n)}</div>
+    <div class="acts"><button class="btn y big" type="button" data-tf="${s.n}">📷 Tirar Fotos</button><button class="linkbtn" type="button" data-gl="${s.n}">ou escolher da galeria</button></div>
+    <textarea id="o${s.n}" data-obs="${s.n}" placeholder="Observação (opcional): o que foi feito, pendências…">${esc(st.obsDraft[s.n]||'')}</textarea>
+    <div class="acts"><button class="btn pri big" type="button" data-fin="${s.n}" ${nFotos(s.n)?'':'disabled'}>Finalizar</button></div>
+    <div class="note" id="fm${s.n}">${nFotos(s.n)?'Tire todas as fotos e toque em Finalizar. As fotos vão direto para a nuvem.':'Tire pelo menos uma foto do poste regularizado para poder finalizar.'}</div>`}</div>
   </li>`;
 }
 function waText(s){
   const ok=st.done[s.n]||{},t=ok.t?new Date(ok.t):new Date();
-  return `*Notificação CPFL ${s.n}/2026/DPO — REGULARIZADA*\nMonte Aprazível · GENESYSNET\nEndereço: ${s.rua}\nCoordenadas: ${ll(s)}\nInspeção ${s.insp} · ${s.p} poste(s)\nItens apontados: ${s.irr.join('; ')}\nExecutado em: ${t.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}${ok.obs?'\nObs.: '+ok.obs:''}\nFotos da regularização em anexo.`;
+  return `*Notificação CPFL ${s.n}/2026/DPO — REGULARIZADA*\nMonte Aprazível · GENESYSNET\nEndereço: ${s.rua}\nCoordenadas: ${ll(s)}\nInspeção ${s.insp} · ${s.p} poste(s)\nItens apontados: ${s.irr.join('; ')}\nExecutado em: ${t.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}${ok.obs?'\nObs.: '+ok.obs:''}\nFotos da regularização: ${nFotos(s.n)} no sistema (relatório no site).`;
 }
 function waUrl(s){const n=(st.wa||'').replace(/\D/g,'');const num=n?(n.length<=11?'55'+n:n):'5517997082144';return `https://wa.me/${num}?text=${encodeURIComponent(waText(s))}`}
 function renderStops(){$('stops').innerHTML=days[st.day].items.map(card).join('')}
@@ -262,25 +283,103 @@ $('gpsB').addEventListener('click',()=>{
   e=>{$('gpsM').textContent=e.code===1?'Permissão de localização negada — libere nas configurações do navegador.':'Não foi possível obter a localização.'},
   {enableHighAccuracy:true,maximumAge:10000,timeout:20000})},{once:true});
 $('nearB').addEventListener('click',()=>{const n=nearest();if(n)goStop(n.s.n)});
-function all(){plan();stats();renderDays();renderStops();renderSched();drawMap();if(myPos)gpsUpdate()}
+// ---------- Fotos da regularização: fila no celular (IndexedDB) + nuvem (/api/fotos) ----------
+let cloud={fotos:{},status:{}},cloudOk=false,cloudErr='',pend=[],flushing=false;
+const objUrl=new Map();
+const idb=(()=>{let p;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('cpfl-fotos',1);r.onupgradeneeded=()=>r.result.createObjectStore('fila',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  const tx=(mode,fn)=>open().then(db=>new Promise((res,rej)=>{const t=db.transaction('fila',mode),q=fn(t.objectStore('fila'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)}));
+  return{all:()=>tx('readonly',s=>s.getAll()),put:v=>tx('readwrite',s=>s.put(v)),del:id=>tx('readwrite',s=>s.delete(id))}})();
+const fotoSrc=p=>'api/fotos?p='+encodeURIComponent(p);
+const pendOf=n=>pend.filter(x=>x.n===n);
+function nFotos(n){return (cloud.fotos[n]||[]).length+pendOf(n).length}
+function regList(n){return [...(cloud.fotos[n]||[]).map(f=>({src:fotoSrc(f.p),p:f.p,n})),...pendOf(n).map(x=>{if(!objUrl.has(x.id))objUrl.set(x.id,URL.createObjectURL(x.blob));return{src:objUrl.get(x.id),id:x.id,n,pend:true}})]}
+function regGal(n){const l=regList(n);if(!l.length)return '<p class="vazio">Nenhuma foto ainda.</p>';
+  return l.map((f,i)=>`<button type="button" class="${f.pend?'pend'+(navigator.onLine?'':' off'):''}" data-rp="${n}" data-i="${i}"><img src="${esc(f.src)}" alt="Foto ${i+1} da regularização ${n}"></button>`).join('')}
+function updReg(n){const g=$('r'+n);if(!g)return;g.innerHTML=regGal(n);const c=nFotos(n),b=document.querySelector(`[data-fin="${n}"]`);
+  if(b){b.disabled=!c;const m=$('fm'+n);if(m&&!m.dataset.keep)m.textContent=c?`${c} foto${c>1?'s':''}. Tire todas e toque em Finalizar.`:'Tire pelo menos uma foto do poste regularizado para poder finalizar.'}
+  const h=g.previousElementSibling;if(h&&h.tagName==='H3'&&st.done[n])h.textContent=`Fotos da regularização (${c})`}
+function syncMsg(){const np=pend.length,no=st.ops.length;let t;
+  if(cloudErr)t='⚠ '+cloudErr;
+  else if(np||no)t=navigator.onLine?`☁ Enviando… ${np} foto${np===1?'':'s'} na fila`:`📵 Sem internet — ${np} foto${np===1?'':'s'} guardada${np===1?'':'s'} no celular, envio automático quando voltar o sinal`;
+  else t=cloudOk?'☁ Tudo salvo na nuvem':'☁ Conectando à nuvem…';
+  $('sync').textContent=t}
+// diminui a foto (máx. 1600 px) e carimba notificação, data/hora e GPS
+async function shrink(file,s){
+  let img;try{img=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Não consegui ler a foto'));i.src=URL.createObjectURL(file)})}
+  const M=1600,k=Math.min(1,M/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  const g=c.getContext('2d');g.drawImage(img,0,0,c.width,c.height);
+  const fs=Math.max(14,Math.round(c.width/45)),txt=`Notif. ${s.n}/2026/DPO · ${new Date().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}${myPos?` · GPS ${myPos[0].toFixed(5)}, ${myPos[1].toFixed(5)}`:''}`;
+  g.font=`600 ${fs}px Barlow,system-ui,sans-serif`;g.fillStyle='#000a';g.fillRect(0,c.height-fs*1.8,c.width,fs*1.8);g.fillStyle='#fff';g.textBaseline='middle';g.fillText(txt,fs*.6,c.height-fs*.9,c.width-fs*1.2);
+  return await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('Falha ao comprimir')),'image/jpeg',.82))}
+let camFor=null;
+async function addFiles(files){const n=camFor,s=S.find(x=>x.n===n);if(!s||!files.length)return;
+  for(const f of files){try{const blob=await shrink(f,s),it={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),n,blob,t:Date.now()};
+      try{await idb.put(it)}catch(e){} pend.push(it);updReg(n);syncMsg()}catch(e){const m=$('fm'+n);if(m)m.textContent='Erro na foto: '+e.message}}
+  flush()}
+$('camIn').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addFiles(f)});
+$('galIn').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addFiles(f)});
+async function api(url,opt){const r=await fetch(url,opt);let j={};try{j=await r.json()}catch(e){}if(!r.ok){const er=new Error(j.erro||('Erro '+r.status));er.status=r.status;throw er}return j}
+async function flush(){if(flushing)return;flushing=true;syncMsg();
+  try{
+    for(const it of [...pend]){const j=await api(`api/fotos?n=${it.n}&id=${it.id}`,{method:'POST',headers:{'content-type':'image/jpeg'},body:it.blob});
+      (cloud.fotos[it.n]||=[]).push({p:j.p,t:it.t});pend=pend.filter(x=>x.id!==it.id);try{await idb.del(it.id)}catch(e){}
+      const u=objUrl.get(it.id);if(u){objUrl.delete(it.id);setTimeout(()=>URL.revokeObjectURL(u),5000)}updReg(it.n);syncMsg()}
+    while(st.ops.length){const op=st.ops[0];
+      if(op.tipo==='fin'){const d={t:op.t,obs:op.obs,fotos:nFotos(op.n)};await api(`api/fotos?n=${op.n}&tipo=status`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});cloud.status[op.n]=d}
+      else{await api(`api/fotos?n=${op.n}&tipo=status`,{method:'DELETE'});delete cloud.status[op.n]}
+      st.ops.shift();save()}
+    cloudErr='';cloudOk=true}
+  catch(e){cloudErr=e.status===503?e.message:'';if(e.status===401)cloudErr='Sessão expirou — recarregue a página e entre de novo.'}
+  finally{flushing=false;syncMsg()}}
+async function loadCloud(){
+  try{pend=(await idb.all()).sort((a,b)=>a.t-b.t)}catch(e){}
+  try{const j=await api('api/fotos');cloud={fotos:j.fotos||{},status:j.status||{}};cloudOk=true;cloudErr='';
+    const opN=new Set(st.ops.map(o=>o.n));
+    // 1ª vez: o que já foi marcado como feito neste celular (versão antiga, via WhatsApp) sobe para a nuvem
+    if(!st.migrou){for(const s of S){const d=st.done[s.n];if(d&&!cloud.status[s.n]&&!opN.has(s.n)){st.ops.push({tipo:'fin',n:s.n,t:d.t,obs:d.obs||''});opN.add(s.n)}}st.migrou=true}
+    for(const s of S)if(!opN.has(s.n)){const c=cloud.status[s.n];if(c)st.done[s.n]={t:c.t,obs:c.obs};else delete st.done[s.n]}
+    save()}
+  catch(e){cloudErr=e.status===503||e.status===401?e.message:(navigator.onLine?'Não consegui falar com a nuvem ('+e.message+')':'')}
+  all();flush()}
+addEventListener('online',()=>{S.forEach(s=>updReg(s.n));flush()});
+addEventListener('offline',()=>{S.forEach(s=>updReg(s.n));syncMsg()});
+setInterval(()=>{if(pend.length||st.ops.length)flush()},30000);
+function all(){plan();stats();renderDays();renderStops();renderSched();drawMap();syncMsg();if(myPos)gpsUpdate()}
 function goStop(n){const s=S.find(x=>x.n===n);if(!s)return;if(s.day!==st.day){st.day=s.day;save();all()}
   const el=$('s'+n);el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600)}
 $('days').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;st.day=+b.dataset.d;save();all()});
-let lbList=[],lbI=0;
-const lbShow=()=>{$('lbI').src=lbList[lbI];$('lbT').textContent=`Foto ${lbI+1} de ${lbList.length}`};
+let lbList=[],lbI=0,lbReg=null,lbArm=false;
+const lbShow=()=>{lbArm=false;$('lbD').textContent='Apagar foto';$('lbD').hidden=!lbReg;$('lbI').src=lbList[lbI];$('lbT').textContent=`${lbReg?'Regularização':'Foto CPFL'} ${lbI+1} de ${lbList.length}`};
+const lbOpen=(list,i,reg)=>{lbList=list;lbI=i;lbReg=reg;lbShow();$('lb').classList.add('on');$('lbX').focus()};
 $('stops').addEventListener('click',e=>{
   const g=e.target.closest('[data-g]');
   if(g){const n=g.dataset.g,box=$('g'+n),s=S.find(x=>x.n===n);
     if(!box.childElementCount)box.innerHTML=Array.from({length:s.p},(_,i)=>`<button type="button" data-ph="${n}" data-i="${i}"><img loading="lazy" src="img/${n}-${i+1}.jpg" alt="Poste ${i+1} da notificação ${n}"></button>`).join('');
     box.hidden=!box.hidden;g.setAttribute('aria-expanded',String(!box.hidden));return}
   const ph=e.target.closest('[data-ph]');
-  if(ph){const s=S.find(x=>x.n===ph.dataset.ph);lbList=Array.from({length:s.p},(_,i)=>`img/${s.n}-${i+1}.jpg`);lbI=+ph.dataset.i;lbShow();$('lb').classList.add('on');$('lbX').focus();return}
-  const ok=e.target.closest('[data-ok]');
-  if(ok){const n=ok.dataset.ok,s=S.find(x=>x.n===n);st.done[n]={t:Date.now(),obs:($('o'+n).value||'').trim()};save();ok.href=waUrl(s);setTimeout(all,300);return}
+  if(ph){const s=S.find(x=>x.n===ph.dataset.ph);lbOpen(Array.from({length:s.p},(_,i)=>`img/${s.n}-${i+1}.jpg`),+ph.dataset.i,null);return}
+  const rp=e.target.closest('[data-rp]');
+  if(rp){const l=regList(rp.dataset.rp);lbOpen(l.map(f=>f.src),+rp.dataset.i,l);return}
+  const tf=e.target.closest('[data-tf]');
+  if(tf){camFor=tf.dataset.tf;$('camIn').click();return}
+  const gl=e.target.closest('[data-gl]');
+  if(gl){camFor=gl.dataset.gl;$('galIn').click();return}
+  const fin=e.target.closest('[data-fin]');
+  if(fin){const n=fin.dataset.fin;if(!nFotos(n))return;
+    st.done[n]={t:Date.now(),obs:($('o'+n).value||'').trim()};delete st.obsDraft[n];
+    st.ops=st.ops.filter(o=>o.n!==n);st.ops.push({tipo:'fin',n,t:st.done[n].t,obs:st.done[n].obs});save();all();flush();goStop(n);return}
   const u=e.target.closest('[data-u]');
-  if(u){delete st.done[u.dataset.u];save();all()}
+  if(u){const n=u.dataset.u;st.obsDraft[n]=(st.done[n]&&st.done[n].obs)||'';delete st.done[n];st.ops=st.ops.filter(o=>o.n!==n);st.ops.push({tipo:'undo',n});save();all();flush()}
 });
+$('stops').addEventListener('input',e=>{const t=e.target.closest('[data-obs]');if(t){st.obsDraft[t.dataset.obs]=t.value;save()}});
 $('lbX').onclick=()=>$('lb').classList.remove('on');
+$('lbD').onclick=async()=>{if(!lbReg)return;const f=lbReg[lbI];
+  if(!lbArm){lbArm=true;$('lbD').textContent='Toque de novo p/ apagar';setTimeout(()=>{if(lbArm){lbArm=false;$('lbD').textContent='Apagar foto'}},4000);return}
+  lbArm=false;$('lbD').textContent='Apagando…';
+  try{if(f.pend){pend=pend.filter(x=>x.id!==f.id);try{await idb.del(f.id)}catch(e){}}
+    else{await api('api/fotos?p='+encodeURIComponent(f.p),{method:'DELETE'});cloud.fotos[f.n]=(cloud.fotos[f.n]||[]).filter(x=>x.p!==f.p)}
+    updReg(f.n);syncMsg();$('lbX').onclick()}
+  catch(e){$('lbD').textContent='Sem internet — tente depois'}};
 $('lbP').onclick=()=>{lbI=(lbI-1+lbList.length)%lbList.length;lbShow()};
 $('lbN').onclick=()=>{lbI=(lbI+1)%lbList.length;lbShow()};
 document.addEventListener('keydown',e=>{if(!$('lb').classList.contains('on'))return;if(e.key==='Escape')$('lbX').onclick();if(e.key==='ArrowLeft')$('lbP').onclick();if(e.key==='ArrowRight')$('lbN').onclick()});
@@ -291,7 +390,7 @@ $('ini').addEventListener('change',e=>{if(e.target.value){st.ini=e.target.value;
 let armed=false;
 $('reset').onclick=()=>{if(!armed){armed=true;$('resetMsg').textContent='Toque de novo para confirmar: todas as marcações deste celular serão apagadas.';setTimeout(()=>{armed=false;$('resetMsg').textContent=''},5000);return}
   st.done={};save();armed=false;$('resetMsg').textContent='Marcações zeradas.';all()};
-all();
+all();loadCloud();
 }
 </script>
 </body>
