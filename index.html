@@ -26,6 +26,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 </style>
 </head>
 <body>
+<div id="simBar" hidden style="position:sticky;top:0;z-index:2000;background:#b3261e;color:#fff;font:600 15px Barlow,sans-serif;padding:8px 16px;text-align:center">SIMULAÇÃO — o app está fingindo que hoje é <b id="simD"></b>. Nada é salvo. <a id="simX" href="./" style="color:#fff;font-weight:700">Voltar para hoje</a></div>
 
 <style>
 .top{background:var(--y);color:var(--yk);padding:18px 0 16px}
@@ -187,7 +188,9 @@ const S=R.map(r=>({o:r[0],n:r[1],insp:r[2],rua:r[3],obs:r[4],p:r[5],irr:r[6],c:r
 const KEY='cpfl-ma-dez26';
 let st={done:{},cap:45,ini:'2026-12-10',wa:'',day:0,obsDraft:{},ops:[]};
 try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+// Simulação de data (?hoje=AAAA-MM-DD): só para ver o cronograma; nada é salvo nem enviado.
+const SIM=(()=>{const q=new URLSearchParams(location.search).get('hoje');return q&&/^\d{4}-\d{2}-\d{2}$/.test(q)?q:null})();
+const save=()=>{if(SIM)return;try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
@@ -393,7 +396,7 @@ async function addFiles(files){const n=camFor,s=S.find(x=>x.n===n);if(!s||!files
 $('camIn').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addFiles(f)});
 $('galIn').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addFiles(f)});
 async function api(url,opt){const r=await fetch(url,opt);let j={};try{j=await r.json()}catch(e){}if(!r.ok){const er=new Error(j.erro||('Erro '+r.status));er.status=r.status;throw er}return j}
-async function flush(){if(flushing)return;flushing=true;syncMsg();
+async function flush(){if(flushing||SIM)return;flushing=true;syncMsg();
   try{
     for(const it of [...pend]){const j=await api(`api/fotos?n=${it.n}&id=${it.id}`,{method:'POST',headers:{'content-type':'image/jpeg'},body:it.blob});
       (cloud.fotos[it.n]||=[]).push({p:j.p,t:it.t});pend=pend.filter(x=>x.id!==it.id);try{await idb.del(it.id)}catch(e){}
@@ -464,6 +467,7 @@ $('ini').addEventListener('change',e=>{if(e.target.value){st.ini=e.target.value;
 let armed=false;
 $('reset').onclick=()=>{if(!armed){armed=true;$('resetMsg').textContent='Toque de novo para confirmar: todas as marcações deste celular serão apagadas.';setTimeout(()=>{armed=false;$('resetMsg').textContent=''},5000);return}
   st.done={};save();armed=false;$('resetMsg').textContent='Marcações zeradas.';all()};
+if(SIM){$('simBar').hidden=false;$('simD').textContent=fmt(pd(SIM))}
 all();loadCloud();
 }
 </script>
