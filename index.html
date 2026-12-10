@@ -69,6 +69,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);padding:8px 0 10px}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:5px}
 </style>
+<div class="wrap"><div class="chk" id="chk" role="status" style="margin-bottom:14px"></div></div>
 <section class="mapbox"><div class="wrap">
   <div class="gps"><button class="btn pri" id="gpsB" type="button">Ativar meu GPS</button><button class="btn" id="nearB" type="button" hidden>Ir para a parada mais próxima</button><span class="msg" id="gpsM"></span></div>
   <div class="fig" style="margin-top:10px"><div id="map" role="region" aria-label="Mapa da rota com as paradas numeradas"></div><div class="maplock" id="mapLockMsg">Toque 2× no mapa para mexer nele</div><button class="mapfree" id="mapLockB" type="button" hidden>Travar mapa</button></div>
@@ -83,6 +84,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .day[aria-pressed=true]{border-color:var(--ink);background:var(--y);color:var(--yk)}
 .day[aria-pressed=true] small{color:var(--yk)}
 .day.done b::after{content:" ✓";color:var(--ok)}
+.day.past{opacity:.75}
+.day.hoje small::before{content:"HOJE · ";font-weight:700}
+.chk{border-radius:12px;padding:10px 12px;margin:14px 0 0;font-size:15px;border:2px solid var(--line)}
+.chk b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:19px;display:block;line-height:1.15}
+.chk.ok{background:var(--okbg);border-color:var(--ok)}
+.chk.warn{background:light-dark(#fdecea,#3a1614);border-color:var(--warn)}
+.chk .btn{margin-top:8px}
 .dayhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0 4px}
 .dayhead h2{font-size:28px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid var(--ink);background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;cursor:pointer}
@@ -187,20 +195,69 @@ const fmt=d=>d.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'
 const prazo=s=>{const d=pd(s.em);d.setDate(d.getDate()+15);return d};
 const ll=s=>s.c[0][0].toFixed(6)+','+s.c[0][1].toFixed(6);
 let days=[];
+// Data de hoje (para testar outra data: ?hoje=2026-12-12 no endereço)
+const hojeD=()=>{const q=new URLSearchParams(location.search).get('hoje');const d=q&&/^\d{4}-\d{2}-\d{2}$/.test(q)?pd(q):new Date();d.setHours(0,0,0,0);return d};
+const FERIADOS=['12-25','01-01'];
+const util=d=>{while(d.getDay()===0||d.getDay()===6||FERIADOS.includes(String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')))d.setDate(d.getDate()+1);return d};
+const dia0=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d};
+const dmy=d=>d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+// Distribui as paradas em dias úteis a partir de "inicio", com "cap" postes por dia.
+// Devolve [{date,items,p}]. "ja" = postes já feitos no primeiro dia.
+function distribuir(lista,inicio,cap,ja=0,primeiro=[]){
+  const out=[];let dt=util(new Date(inicio)),cur=null;
+  const novo=()=>{cur={date:new Date(dt),items:[],p:0};out.push(cur);dt.setDate(dt.getDate()+1);util(dt)};
+  novo();cur.items.push(...primeiro);cur.p=ja;
+  for(const s of lista){if(cur.p+s.p>cap&&cur.items.length)novo();cur.items.push(s);cur.p+=s.p}
+  return out}
+let chk={};
 function plan(){
-  days=[];let cur=null,dt=pd(st.ini);
-  const next=()=>{while(dt.getDay()===0||dt.getDay()===6)dt.setDate(dt.getDate()+1);const d=new Date(dt);dt.setDate(dt.getDate()+1);return d};
-  for(const s of S){
-    if(!cur||(cur.p+s.p>st.cap&&cur.items.length)){cur={date:next(),items:[],p:0};days.push(cur)}
-    cur.items.push(s);cur.p+=s.p;s.day=days.length-1;
-  }
+  const hoje=hojeD(),ini=dia0(pd(st.ini));
+  // Plano original (como se tudo fosse feito no dia certo), para saber o que atrasou
+  const orig=new Map();distribuir(S,ini,st.cap).forEach(d=>d.items.forEach(s=>orig.set(s.n,d.date)));
+  // Começo do que falta: hoje (ou o início, se ainda não chegou), sempre em dia útil
+  const start=util(new Date(Math.max(ini,hoje)));
+  const feitas=S.filter(s=>st.done[s.n]),pend=S.filter(s=>!st.done[s.n]);
+  const antes=new Map(),noInicio=[];
+  for(const s of feitas){const d=dia0(st.done[s.n].t||Date.now());
+    if(d>=start)noInicio.push(s);else{const k=+d;if(!antes.has(k))antes.set(k,{date:d,items:[],p:0,past:true});const g=antes.get(k);g.items.push(s);g.p+=s.p}}
+  const passados=[...antes.values()].sort((a,b)=>a.date-b.date);
+  const futuros=distribuir(pend,start,st.cap,noInicio.reduce((a,s)=>a+s.p,0),noInicio);
+  if(!futuros[0].items.length&&passados.length)futuros.shift();
+  days=[...passados,...futuros];
+  days.forEach((d,i)=>{d.hoje=+d.date===+hoje;d.items.forEach(s=>s.day=i)});
+  // Checagem: atrasadas e risco de passar do prazo da CPFL
+  const atras=pend.filter(s=>orig.get(s.n)<hoje);
+  const fora=pend.filter(s=>days[s.day].date>prazo(s));
+  let precisa=null;
+  if(fora.length){for(let c=st.cap+5;c<=300;c+=5){const t=distribuir(pend,start,c,noInicio.reduce((a,s)=>a+s.p,0),noInicio);
+    if(t.every(d=>d.items.every(s=>st.done[s.n]||d.date<=prazo(s)))){precisa=c;break}}}
+  const pendDias=futuros.filter(d=>d.items.some(s=>!st.done[s.n]));
+  chk={hoje,start,atras,fora,precisa,fim:pendDias.length?pendDias[pendDias.length-1].date:null};
+  if(!plan.sel){plan.sel=true;const i=days.findIndex(d=>!d.past);st.day=i<0?0:i}
   if(st.day>=days.length)st.day=0;
+}
+function renderChk(){
+  const c=chk,e=$('chk');const pend=S.filter(s=>!st.done[s.n]);
+  if(!pend.length){e.className='chk ok';e.innerHTML='<b>Tudo regularizado ✓</b>Gere o relatório para responder a CPFL.';return}
+  const pp=pend.reduce((a,s)=>a+s.p,0);
+  let h='';
+  if(c.atras.length){const ap=c.atras.reduce((a,s)=>a+s.p,0);
+    h+=`<b>Cronograma passado para frente</b>${c.atras.length} notificaç${c.atras.length>1?'ões':'ão'} (${ap} postes) estava${c.atras.length>1?'m':''} programada${c.atras.length>1?'s':''} para antes de hoje e não ${c.atras.length>1?'foram feitas':'foi feita'}. Tudo o que falta agora começa ${c.start>c.hoje?'em ':''}${esc(fmt(c.start))}.<br>`}
+  else h+=`<b>Cronograma em dia</b>`;
+  h+=`Faltam ${pend.length} notificações (${pp} postes). Término previsto: ${esc(fmt(c.fim))}.`;
+  if(c.fora.length){const pz=c.fora.map(prazo).sort((a,b)=>a-b)[0];
+    h+=`<br><b style="margin-top:6px">⚠ ${c.fora.length} notificaç${c.fora.length>1?'ões passam':'ão passa'} do prazo da CPFL</b>O primeiro prazo é ${dmy(pz)}. `+
+      (c.precisa?`Para entregar tudo no prazo, a equipe precisa fazer ${c.precisa} postes por dia (hoje está ${st.cap}).<br><button class="btn y" type="button" id="usarCap">Usar ${c.precisa} postes por dia</button>`:`Mesmo com 300 postes por dia não dá: fale com a CPFL sobre o prazo.`);
+    e.className='chk warn'}
+  else{h+=` Dentro do prazo da CPFL.`;e.className='chk '+(c.atras.length?'warn':'ok')}
+  e.innerHTML=h;
+  const b=$('usarCap');if(b)b.onclick=()=>{st.cap=c.precisa;$('cap').value=st.cap;save();all()};
 }
 function stats(){
   const dn=S.filter(s=>st.done[s.n]),pp=dn.reduce((a,s)=>a+s.p,0);
   $('sN').textContent=dn.length+'/'+S.length;$('sP').textContent=pp+'/252';
   $('bar').style.width=(pp/252*100)+'%';
-  const now=new Date();now.setHours(0,0,0,0);
+  const now=hojeD();
   const first=S.filter(s=>!st.done[s.n]).map(prazo).sort((a,b)=>a-b)[0];
   if(!first){$('sD').textContent='OK';$('sDl').textContent='tudo regularizado';return}
   const left=Math.round((first-now)/864e5);
@@ -208,7 +265,7 @@ function stats(){
 }
 function renderDays(){
   $('days').innerHTML=days.map((d,i)=>{const all=d.items.every(s=>st.done[s.n]);
-    return `<button class="day${all?' done':''}" role="tab" type="button" aria-pressed="${i===st.day}" data-d="${i}"><b>Dia ${i+1}</b><small>${esc(fmt(d.date))} · ${d.items.length} paradas · ${d.p} postes</small></button>`}).join('');
+    return `<button class="day${all?' done':''}${d.past?' past':''}${d.hoje?' hoje':''}" role="tab" type="button" aria-pressed="${i===st.day}" data-d="${i}"><b>Dia ${i+1}</b><small>${esc(fmt(d.date))} · ${d.items.length} paradas · ${d.p} postes</small></button>`}).join('');
   const d=days[st.day];
   $('dayT').textContent=`Dia ${st.day+1} — ${fmt(d.date)}`;
   const f=d.items.filter(s=>st.done[s.n]).length;
@@ -255,8 +312,8 @@ function renderStops(){$('stops').innerHTML=days[st.day].items.map(card).join(''
 function renderSched(){
   $('sched').tBodies[0].innerHTML=days.map((d,i)=>{const f=d.items.filter(s=>st.done[s.n]).length;
     return `<tr><td>Dia ${i+1}</td><td>${esc(fmt(d.date))}</td><td>${d.items.map(s=>s.o).join(', ')}</td><td class="r">${d.p}</td><td>${f===d.items.length?'concluído':f+'/'+d.items.length}</td></tr>`}).join('');
-  const last=days[days.length-1].date,lim=new Date(2026,11,23);
-  $('sched').insertAdjacentHTML('beforeend',`<caption class="note" style="caption-side:bottom;text-align:left;padding-top:8px">Término previsto ${esc(fmt(last))} · prazo mais curto 23/12 (notificações de 08/12) ${last<=lim?'— dentro do prazo':'— ATENÇÃO: passa do prazo, aumente a capacidade'}</caption>`);
+  const last=chk.fim||days[days.length-1].date;
+  $('sched').insertAdjacentHTML('beforeend',`<caption class="note" style="caption-side:bottom;text-align:left;padding-top:8px">Término previsto ${esc(fmt(last))} · prazo mais curto 23/12 (notificações de 08/12) ${chk.fora&&chk.fora.length?'— ATENÇÃO: '+chk.fora.length+' passam do prazo, aumente a capacidade':'— dentro do prazo'}</caption>`);
   const cp=$('sched').querySelectorAll('caption');if(cp.length>1)cp[0].remove();
 }
 let map=null,layer=null,me=null,myPos=null;
@@ -361,7 +418,7 @@ async function loadCloud(){
 addEventListener('online',()=>{S.forEach(s=>updReg(s.n));flush()});
 addEventListener('offline',()=>{S.forEach(s=>updReg(s.n));syncMsg()});
 setInterval(()=>{if(pend.length||st.ops.length)flush()},30000);
-function all(){plan();stats();renderDays();renderStops();renderSched();drawMap();syncMsg();if(myPos)gpsUpdate()}
+function all(){plan();stats();renderChk();renderDays();renderStops();renderSched();drawMap();syncMsg();if(myPos)gpsUpdate()}
 function goStop(n){const s=S.find(x=>x.n===n);if(!s)return;if(s.day!==st.day){st.day=s.day;save();all()}
   const el=$('s'+n);el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600)}
 $('days').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;st.day=+b.dataset.d;save();all()});
@@ -402,7 +459,7 @@ $('lbN').onclick=()=>{lbI=(lbI+1)%lbList.length;lbShow()};
 document.addEventListener('keydown',e=>{if(!$('lb').classList.contains('on'))return;if(e.key==='Escape')$('lbX').onclick();if(e.key==='ArrowLeft')$('lbP').onclick();if(e.key==='ArrowRight')$('lbN').onclick()});
 $('wa').value=st.wa;$('cap').value=st.cap;$('ini').value=st.ini;
 $('wa').addEventListener('input',e=>{st.wa=e.target.value;save()});
-$('cap').addEventListener('change',e=>{const v=+e.target.value;if(v>=5){st.cap=v;st.day=0;save();all()}});
+$('cap').addEventListener('change',e=>{const v=+e.target.value;if(v>=5){st.cap=v;plan.sel=false;save();all()}});
 $('ini').addEventListener('change',e=>{if(e.target.value){st.ini=e.target.value;save();all()}});
 let armed=false;
 $('reset').onclick=()=>{if(!armed){armed=true;$('resetMsg').textContent='Toque de novo para confirmar: todas as marcações deste celular serão apagadas.';setTimeout(()=>{armed=false;$('resetMsg').textContent=''},5000);return}
